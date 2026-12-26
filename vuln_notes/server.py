@@ -5,24 +5,29 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
-from email.parser import BytesParser
-from email.policy import default as email_policy
-from html import escape
 import urllib.error
 import urllib.parse
 import urllib.request
+from email.parser import BytesParser
+from email.policy import default as email_policy
+from html import escape
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Optional
 
-from .config import DB_PATH, DEMO_SECRET_KEY, MAX_UPLOAD_BYTES, SESSION_COOKIE_NAME, UPLOAD_DIR
+from .config import (
+    DB_PATH,
+    DEMO_SECRET_KEY,
+    MAX_UPLOAD_BYTES,
+    SESSION_COOKIE_NAME,
+    UPLOAD_DIR,
+)
 from .database import (
     authenticate_vulnerable,
     create_note,
+    database_session,
     database_stats,
-    get_connection,
     get_note_vulnerable,
     get_user_by_id,
     list_notes_for_user,
@@ -118,7 +123,7 @@ class VulnerableNotesHandler(BaseHTTPRequestHandler):
         except ValueError:
             return None
 
-        with get_connection() as connection:
+        with database_session() as connection:
             user = get_user_by_id(connection, user_id)
         if not user:
             return None
@@ -134,7 +139,7 @@ class VulnerableNotesHandler(BaseHTTPRequestHandler):
         username = fields.get("username", "")
         password = fields.get("password", "")
 
-        with get_connection() as connection:
+        with database_session() as connection:
             user = authenticate_vulnerable(connection, username, password)
 
         if not user:
@@ -157,7 +162,7 @@ class VulnerableNotesHandler(BaseHTTPRequestHandler):
         self._redirect("/login", headers=[("Set-Cookie", cookie.output(header="").strip())])
 
     def _show_notes(self, user: dict[str, str]) -> None:
-        with get_connection() as connection:
+        with database_session() as connection:
             notes = list_notes_for_user(connection, int(user["id"]))
         self._send_html(notes_page(user, notes))
 
@@ -169,7 +174,7 @@ class VulnerableNotesHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            with get_connection() as connection:
+            with database_session() as connection:
                 note = get_note_vulnerable(connection, note_id)
         except Exception as exc:
             self._send_error(HTTPStatus.BAD_REQUEST, "Query error", str(exc))
@@ -189,7 +194,7 @@ class VulnerableNotesHandler(BaseHTTPRequestHandler):
             self._send_html(new_note_page(user, "Title is required."), status=HTTPStatus.BAD_REQUEST)
             return
 
-        with get_connection() as connection:
+        with database_session() as connection:
             note_id = create_note(connection, int(user["id"]), title, body)
         self._redirect(f"/note?id={note_id}")
 
@@ -250,7 +255,7 @@ class VulnerableNotesHandler(BaseHTTPRequestHandler):
         self._send_html(preview_page(user, result))
 
     def _debug_config(self, user: dict[str, str]) -> None:
-        with get_connection() as connection:
+        with database_session() as connection:
             stats = database_stats(connection)
         config_dump = json.dumps(
             {
@@ -356,6 +361,7 @@ def run_server(host: str, port: int) -> None:
     """Запустить локальный HTTP-сервер."""
     # ThreadingHTTPServer нужен не только для отзывчивости UI: SSRF-лаборатория
     # обращается к внутреннему endpoint того же процесса.
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer((host, port), VulnerableNotesHandler)
     print(f"Vulnerable Notes Lab listening on http://{host}:{port}")
     print("Use only as a local training lab. Press Ctrl+C to stop.")

@@ -17,6 +17,23 @@ are documented and verified by automated tests.
 > Run this application on `127.0.0.1` or in an isolated training environment.
 > Never expose it to the internet.
 
+## Check ownership without starting a server
+
+```bash
+python3 -B -m unittest discover -s tests -p test_ownership.py -v
+```
+
+The [tests](tests/test_ownership.py) need only the Python standard library.
+They create a temporary SQLite database, compare the list and detail queries
+against the recorded owners, and repeat the check for a newly created note.
+A missing note and a note belonging to another user both return `None`.
+Separate tests cover rollback, commit and closing the database connection.
+
+The reference query [get_note_for_owner](vuln_notes/database.py) requires a
+user ID supplied by a trusted caller. This is a data-layer example. The local
+teaching route still demonstrates the original behavior.
+[Read the IDOR case study](docs/writeups/en/02_idor_broken_access_control.md).
+
 ![Vulnerable Notes Lab workspace after sign-in](docs/assets/lab-workspace.png)
 
 The screenshot comes from the real application running locally. It contains
@@ -73,9 +90,6 @@ scripts/test.sh
 Unit tests cover the database and session primitives. HTTP integration tests
 start the real server and verify all eight documented scenarios, including the
 same-process SSRF flow and multipart upload.
-
-The current verified release is `v1.0.0`. The suite contains 16 tests, including
-HTTP reproduction of every advertised scenario.
 
 ## Repository map
 

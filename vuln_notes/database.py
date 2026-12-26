@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
-from .config import DB_PATH, UPLOAD_DIR
+from .config import DB_PATH
 
 
 def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
@@ -16,6 +17,14 @@ def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
     return connection
 
 
+@contextmanager
+def database_session(db_path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
+    """Finish the pending transaction, then close the connection on either path."""
+    # The sqlite3 transaction context alone does not close the file handle.
+    with closing(get_connection(db_path)) as connection, connection:
+        yield connection
+
+
 def init_database(db_path: Path = DB_PATH, reset: bool = False) -> None:
     """Создать схему и seed-данные.
 
@@ -23,12 +32,11 @@ def init_database(db_path: Path = DB_PATH, reset: bool = False) -> None:
     лабораторию к известному состоянию без ручного удаления файлов.
     """
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
     if reset and db_path.exists():
         db_path.unlink()
 
-    with get_connection(db_path) as connection:
+    with database_session(db_path) as connection:
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (

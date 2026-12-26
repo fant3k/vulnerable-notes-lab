@@ -3,6 +3,7 @@ import http.cookiejar
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -10,7 +11,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -27,21 +27,26 @@ class VulnerableNotesHttpTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp_dir.cleanup)
         cls.port = available_port()
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         env = os.environ.copy()
+        env["VNL_HOST"] = "127.0.0.1"
         env["VNL_PORT"] = str(cls.port)
         env["VNL_DATA_DIR"] = cls.temp_dir.name
         cls.process = subprocess.Popen(
-            ["python3", "app.py"],
+            [sys.executable, "app.py"],
             cwd=ROOT,
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
 
+        cls.addClassCleanup(cls.stop_server)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
+            if cls.process.poll() is not None:
+                raise RuntimeError(f"test server exited with status {cls.process.returncode}")
             try:
                 with urllib.request.urlopen(f"{cls.base_url}/health", timeout=0.25) as response:
                     if response.status == 200:
@@ -49,17 +54,16 @@ class VulnerableNotesHttpTests(unittest.TestCase):
             except (urllib.error.URLError, TimeoutError):
                 time.sleep(0.05)
         else:
-            cls.process.terminate()
             raise RuntimeError("test server did not start")
 
     @classmethod
-    def tearDownClass(cls):
+    def stop_server(cls):
         cls.process.terminate()
         try:
             cls.process.wait(timeout=3)
         except subprocess.TimeoutExpired:
             cls.process.kill()
-        cls.temp_dir.cleanup()
+            cls.process.wait()
 
     def setUp(self):
         self.cookie_jar = http.cookiejar.CookieJar()
